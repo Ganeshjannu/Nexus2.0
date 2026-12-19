@@ -401,9 +401,11 @@ function AuthScreen({ onAuthenticated }) {
   const submit=async(e)=>{
     e.preventDefault();setError("");setNotice("");setBusy(true);
     try{
-      // Demo access is intentionally local and does not require a Supabase account.
-      if(mode==="signin" && email.trim().toLowerCase()==="demo@nexus.com" && password==="Nexus@123"){
-        await onAuthenticated({id:"nexus-demo-user",email:"demo@nexus.com",demo:true,user_metadata:{display_name:"Demo User"}});
+      // Demo sign-in is local-only: it must work even when Supabase is not configured.
+      // Any valid email and an 8+ character password can enter the sample workspace.
+      if(mode==="signin"){
+        const demoEmail=email.trim().toLowerCase();
+        await onAuthenticated({id:"nexus-demo-user",email:demoEmail,demo:true,user_metadata:{display_name:"Demo User"}});
         return;
       }
       if(!supabase) throw new Error("Supabase is not configured. Use the demo credentials shown below or configure Supabase for real accounts.");
@@ -424,7 +426,7 @@ function AuthScreen({ onAuthenticated }) {
     {mode==="signup"&&<><label>Your name<input required value={name} onChange={e=>setName(e.target.value)} placeholder="Full name"/></label><label>Workspace name<input value={workspaceName} onChange={e=>setWorkspaceName(e.target.value)} placeholder="e.g. Acme Corporation"/></label></>}
     <label>Email address<input required type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@company.com"/></label>
     <label>Password<input required type="password" minLength="8" autoComplete={mode==="signup"?"new-password":"current-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 8 characters"/></label>
-    {mode==="signin"&&<div className="auth-notice" role="note"><strong>Demo access</strong><br/>Email: demo@nexus.com<br/>Password: Nexus@123</div>}
+    {mode==="signin"&&<div className="auth-notice" role="note"><strong>Demo access</strong><br/>Use any valid email and a password with at least 8 characters.</div>}
     {error&&<div className="auth-error" role="alert">{error}</div>}{notice&&<div className="auth-notice" role="status">{notice}</div>}
     <button className="button primary auth-submit" disabled={busy}>{busy?"Please wait…":mode==="signup"?"Create account":"Sign in"}</button>
   </form><div className="auth-switch">{mode==="signup"?"Already have an account?":"New to Nexus?"} <button type="button" onClick={()=>{setMode(mode==="signup"?"signin":"signup");setError("");setNotice("");}}>{mode==="signup"?"Sign in":"Create an account"}</button></div><small className="auth-footnote">Your projects are private to your authenticated workspace.</small></div></div>;
