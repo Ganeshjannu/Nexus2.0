@@ -477,7 +477,13 @@ export default function App() {
   };
 
   const loadProjects=async()=>{
-    if(!supabase||!workspace)return;
+    if(!workspace)return;
+    if(session?.user?.demo){
+      try{setProjects(JSON.parse(localStorage.getItem("nexus-demo-projects")||"[]"));}
+      catch{setProjects([]);}
+      return;
+    }
+    if(!supabase)return;
     setProjectsLoading(true);setAuthError("");
     try{
       const {data,error}=await supabase.from("projects").select("*").eq("workspace_id",workspace.id).order("created_at",{ascending:false});
@@ -488,11 +494,21 @@ export default function App() {
   };
 
   const handleAuthenticated=async(user,workspaceName)=>{
+    if(user.demo){
+      const ws={id:"nexus-demo-workspace",name:"Nexus Demo Workspace"};
+      localStorage.setItem("nexus-demo-session","active");
+      setSession({user});setWorkspace(ws);setScreen("home");return;
+    }
     const ws=await ensureWorkspace(user,workspaceName);
     setSession({user});setWorkspace(ws);
   };
 
   React.useEffect(()=>{
+    if(localStorage.getItem("nexus-demo-session")==="active"){
+      const user={id:"nexus-demo-user",email:"demo@nexus.com",demo:true,user_metadata:{display_name:"Demo User"}};
+      setSession({user});setWorkspace({id:"nexus-demo-workspace",name:"Nexus Demo Workspace"});
+      setAuthReady(true);return;
+    }
     if(!supabase){setAuthReady(true);return;}
     let alive=true;
     supabase.auth.getSession().then(async({data,error})=>{
@@ -529,6 +545,15 @@ export default function App() {
   const createProject=async(data)=>{
     if(!session?.user||!workspace)return;
     setSaveError("");setSaveState("saving");
+    if(session.user.demo){
+      const codeNum=Math.max(0,...projects.map(p=>Number(String(p.code||"").replace("PRJ-",""))||0))+1;
+      const code="PRJ-"+String(codeNum).padStart(3,"0");
+      const {sourceFile,...fields}=data;
+      const project={...fields,id:"demo-"+Date.now(),code,owner:fields.owner||"Demo User",status:"Not Started",priority:fields.priority||"Medium",progress:0,health:"Not assessed",start:fields.start||"",end:fields.end||"",project_data:{scope:[],phases:[],deliverables:[],milestones:[],workItems:[],sprints:[]},sourceDocumentName:sourceFile?.name||null,updated:Date.now()};
+      const next=[project,...projects];
+      localStorage.setItem("nexus-demo-projects",JSON.stringify(next));
+      setProjects(next);setSaveState("saved");openProject(project);return;
+    }
     const codeNum=Math.max(0,...projects.map(p=>Number(String(p.code||"").replace("PRJ-",""))||0))+1;
     const code="PRJ-"+String(codeNum).padStart(3,"0");
     const {sourceFile,...projectFields}=data;
@@ -560,6 +585,10 @@ export default function App() {
     setSaveState("saving");
     const timer=setTimeout(async()=>{
       const projectData={...(selectedProject.project_data||{}),scope,phases:phaseList,deliverables,milestones:planMilestones,workItems,sprints};
+      if(session.user.demo){
+        const next=projects.map(p=>p.id===selectedProject.id?{...p,project_data:projectData,scope,phases:phaseList,deliverables,milestones:planMilestones,workItems,sprints}:p);
+        localStorage.setItem("nexus-demo-projects",JSON.stringify(next));setProjects(next);setSaveState("saved");return;
+      }
       const {error}=await supabase.from("projects").update({project_data:projectData,updated_at:new Date().toISOString()}).eq("id",selectedProject.id);
       if(error){setSaveState("error");setSaveError(error.message);}
       else{setSaveState("saved");setProjects(current=>current.map(p=>p.id===selectedProject.id?{...p,project_data:projectData}:p));}
@@ -567,15 +596,18 @@ export default function App() {
     return()=>clearTimeout(timer);
   },[scope,phaseList,deliverables,planMilestones,workItems,sprints,projectDataReady,selectedProject?.id]);
 
-  const signOut=async()=>{const {error}=await supabase.auth.signOut();if(error)setAuthError(error.message);};
+  const signOut=async()=>{
+    if(session?.user?.demo){localStorage.removeItem("nexus-demo-session");setSession(null);setWorkspace(null);setProjects([]);setSelectedProject(null);setScreen("home");return;}
+    const {error}=await supabase.auth.signOut();if(error)setAuthError(error.message);
+  };
   const current=tabs.find(t=>t.id===active)||tabs[0];
   if(!authReady)return <div className="auth-loading">Loading Nexus…</div>;
-  if(!supabase)return <AuthScreen onAuthenticated={handleAuthenticated}/>;
+  if(!supabase && !session?.user?.demo)return <AuthScreen onAuthenticated={handleAuthenticated}/>;
   if(!session||!workspace)return <><AuthScreen onAuthenticated={handleAuthenticated}/>{authError&&<div className="auth-global-error">{authError}</div>}</>;
   if(projectsLoading)return <div className="auth-loading">Loading your workspace…</div>;
 
-  const header=<header className="topbar"><div className="brand"><div className="brand-mark">N</div><span>Nexus</span><span className="brand-divider">/</span><span className="brand-product">{workspace.name}</span></div><div className="topbar-right"><span className="signed-in-user">{session.user.email}</span><button className="button secondary auth-signout" onClick={signOut}>Sign out</button></div></header>;
-  const sidebar=<aside className="sidebar"><div className="workspace-switch"><div className="workspace-logo">{workspace.name.slice(0,2).toUpperCase()}</div><div><strong>{workspace.name}</strong><span>Workspace</span></div></div><div className="side-label">WORKSPACE</div><button className={"side-link "+(screen==="home"?"active":"")} onClick={()=>setScreen("home")}><Home size={17}/> Home</button><button className={"side-link "+(screen==="directory"?"active":"")} onClick={()=>setScreen("directory")}><FolderKanban size={17}/> Projects</button><div className="sidebar-bottom"><div className="user-mini"><span className="avatar lavender">{(session.user.email||"NX").slice(0,2).toUpperCase()}</span><div><strong>{session.user.email}</strong><span>Workspace member</span></div></div></div></aside>;
+  const header=<header className="topbar"><div className="brand"><div className="brand-mark">N</div><span>Nexus</span><span className="brand-divider">/</span><span className="brand-product">{workspace.name}</span></div><div className="topbar-right"><span className="signed-in-user">{session.user.demo?"Demo mode":session.user.email}</span><button className="button secondary auth-signout" onClick={signOut}>Sign out</button></div></header>;
+  const sidebar=<aside className="sidebar"><div className="workspace-switch"><div className="workspace-logo">{workspace.name.slice(0,2).toUpperCase()}</div><div><strong>{workspace.name}</strong><span>Workspace</span></div></div><div className="side-label">WORKSPACE</div><button className={"side-link "+(screen==="home"?"active":"")} onClick={()=>setScreen("home")}><Home size={17}/> Home</button><button className={"side-link "+(screen==="directory"?"active":"")} onClick={()=>setScreen("directory")}><FolderKanban size={17}/> Projects</button><div className="sidebar-bottom"><div className="user-mini"><span className="avatar lavender">{(session.user.email||"NX").slice(0,2).toUpperCase()}</span><div><strong>{session.user.demo?"Demo User":session.user.email}</strong><span>{session.user.demo?"Demo workspace":"Workspace member"}</span></div></div></div></aside>;
   if(screen==="home"||screen==="directory")return <>{header}<div className="app-body">{sidebar}<main className="main-area">{screen==="home"?<div className="entry-page"><div className="entry-heading"><div><div className="eyebrow">WORKSPACE HOME</div><h1>Welcome to Nexus</h1><p>Your projects and delivery workspace.</p></div><button className="button primary" onClick={()=>setScreen("create")}><Plus size={15}/> Create project</button></div><section className="entry-panel"><h2>Projects</h2><p>{projects.length} projects in {workspace.name}</p>{projects.slice(0,5).map(p=><button className="recent-project" key={p.id} onClick={()=>openProject(p)}><span className="project-avatar small-project-avatar">{p.name.slice(0,2).toUpperCase()}</span><span><strong>{p.name}</strong><small>{p.code} · {p.owner}</small></span><Badge tone="gray">{p.status}</Badge></button>)}{projects.length===0&&<div className="directory-empty"><FolderKanban size={25}/><strong>No projects yet</strong><span>Create a project to get started. You can upload an OMR or SOW during creation.</span></div>}</section></div>:<ProjectDirectory projects={projects} onOpen={openProject} onCreate={()=>setScreen("create")}/>}</main></div></>;
   if(screen==="create")return <>{header}<div className="app-body">{sidebar}<main className="main-area"><CreateProject onCancel={()=>setScreen("directory")} onCreate={createProject} ownerName={session.user.user_metadata?.display_name||session.user.email?.split("@")[0]||"Unassigned"}/>{saveError&&<div className="auth-global-error">{saveError}</div>}</main></div></>;
   if(!selectedProject)return <>{header}<div className="app-body">{sidebar}<main className="main-area"><div className="directory-empty"><strong>Select a project</strong><button className="button secondary" onClick={()=>setScreen("directory")}>Back to projects</button></div></main></div></>;
